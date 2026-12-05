@@ -66,7 +66,7 @@ class SpeciesImages(context: Context) {
         c.readTimeout = 10000
         c.setRequestProperty(
             "User-Agent",
-            "BirdNETGoAndroid/${BuildConfig.VERSION_NAME} (https://github.com/Jondude1/BirdNET-Go-Android)"
+            "BirdNETGoAndroid/${BuildConfig.VERSION_NAME} (https://github.com/Jondude1/Birdnet-go-)"
         )
         return when (c.responseCode) {
             200 -> c.inputStream

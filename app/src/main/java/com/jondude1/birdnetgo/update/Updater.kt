@@ -46,7 +46,7 @@ sealed interface UpdateState {
  */
 object Updater {
     const val OWNER = "Jondude1"
-    const val REPO = "BirdNET-Go-Android"
+    const val REPO = "Birdnet-go-"
     private const val QUIET_INTERVAL_MS = 30 * 60 * 1000L
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
