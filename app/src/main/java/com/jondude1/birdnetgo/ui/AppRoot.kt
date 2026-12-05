@@ -75,7 +75,7 @@ fun AppRoot() {
                 val id = detailId
                 when {
                     id != null -> DetailScreen(id) { detailId = null }
-                    tab == Tab.Live -> LiveScreen(onOpen = { detailId = it })
+                    tab == Tab.Live -> LiveScreen(onOpen = { detailId = it }, onOpenSettings = { tabName = Tab.Settings.name })
                     tab == Tab.History -> HistoryScreen(
                         speciesFilter = speciesFilter,
                         onClearFilter = { speciesFilter = null },

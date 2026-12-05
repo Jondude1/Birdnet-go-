@@ -216,8 +216,9 @@ fun DetectionRow(d: Detection, onClick: () -> Unit) {
                 d.sci, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            val heardBy = if (d.source.isEmpty()) null else app.prefs.value.source(d.source)?.name
             Text(
-                "${Fmt.time(d.tsMs)} · ${Fmt.pct(d.conf)}",
+                "${Fmt.time(d.tsMs)} · ${Fmt.pct(d.conf)}" + (heardBy?.let { " · $it" } ?: ""),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

@@ -19,6 +19,8 @@ data class Detection(
     val spec: String?,
     val lat: Double?,
     val lon: Double?,
+    /** Id of the audio source that heard it (see [SourceCfg.id]); empty for rows from before sources existed. */
+    val source: String = "",
 )
 
 data class SpeciesAgg(
@@ -32,7 +34,7 @@ data class SpeciesAgg(
 
 data class Hit(val sci: String, val tsMs: Long, val conf: Float)
 
-class DetectionDb(context: Context) : SQLiteOpenHelper(context, "detections.db", null, 1) {
+class DetectionDb(context: Context) : SQLiteOpenHelper(context, "detections.db", null, 2) {
 
     /** Bumped on every change so screens can re-query. */
     val version = MutableStateFlow(0L)
@@ -51,22 +53,26 @@ class DetectionDb(context: Context) : SQLiteOpenHelper(context, "detections.db",
                 clip TEXT,
                 spec TEXT,
                 lat REAL,
-                lon REAL
+                lon REAL,
+                source TEXT NOT NULL DEFAULT ''
             )"""
         )
         db.execSQL("CREATE INDEX idx_det_ts ON detections(ts)")
         db.execSQL("CREATE INDEX idx_det_sci_ts ON detections(sci, ts)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE detections ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+    }
 
     private fun bump() = version.update { it + 1 }
 
-    fun insert(tsMs: Long, sci: String, conf: Float, lat: Double?, lon: Double?): Long {
+    fun insert(tsMs: Long, sci: String, conf: Float, lat: Double?, lon: Double?, source: String): Long {
         val v = ContentValues().apply {
             put("ts", tsMs)
             put("sci", sci)
             put("conf", conf)
+            put("source", source)
             if (lat != null) put("lat", lat)
             if (lon != null) put("lon", lon)
         }
@@ -111,15 +117,22 @@ class DetectionDb(context: Context) : SQLiteOpenHelper(context, "detections.db",
         minConf: Float? = null,
         limit: Int = 50,
         offset: Int = 0,
+        source: String? = null,
     ): List<Detection> {
-        val (where, args) = filter(startMs, endMs, sciIn, minConf)
+        val (where, args) = filter(startMs, endMs, sciIn, minConf, source)
         return readableDatabase.query(
             "detections", ALL, where, args, null, null, "ts DESC, id DESC", "$offset,$limit"
         ).use { c -> buildList { while (c.moveToNext()) add(c.toDetection()) } }
     }
 
-    fun count(startMs: Long, endMs: Long, sciIn: Collection<String>? = null, minConf: Float? = null): Int {
-        val (where, args) = filter(startMs, endMs, sciIn, minConf)
+    fun count(
+        startMs: Long,
+        endMs: Long,
+        sciIn: Collection<String>? = null,
+        minConf: Float? = null,
+        source: String? = null,
+    ): Int {
+        val (where, args) = filter(startMs, endMs, sciIn, minConf, source)
         return readableDatabase.rawQuery("SELECT COUNT(*) FROM detections WHERE $where", args).use {
             if (it.moveToFirst()) it.getInt(0) else 0
         }
@@ -185,7 +198,13 @@ class DetectionDb(context: Context) : SQLiteOpenHelper(context, "detections.db",
         readableDatabase.query("detections", ALL, "clip=? OR spec=?", arrayOf(clip, clip), null, null, null, "1")
             .use { if (it.moveToFirst()) it.toDetection() else null }
 
-    private fun filter(startMs: Long, endMs: Long, sciIn: Collection<String>?, minConf: Float?): Pair<String, Array<String>> {
+    private fun filter(
+        startMs: Long,
+        endMs: Long,
+        sciIn: Collection<String>?,
+        minConf: Float?,
+        source: String? = null,
+    ): Pair<String, Array<String>> {
         val where = StringBuilder("ts>=? AND ts<?")
         val args = arrayListOf(startMs.toString(), endMs.toString())
         if (sciIn != null) {
@@ -200,6 +219,15 @@ class DetectionDb(context: Context) : SQLiteOpenHelper(context, "detections.db",
             where.append(" AND conf>=?")
             args.add(minConf.toString())
         }
+        if (source != null) {
+            // Rows from before sources existed were all heard by the phone microphone.
+            if (source == SourceCfg.ID_MIC) {
+                where.append(" AND (source=? OR source='')")
+            } else {
+                where.append(" AND source=?")
+            }
+            args.add(source)
+        }
         return where.toString() to args.toTypedArray()
     }
 
@@ -212,9 +240,10 @@ class DetectionDb(context: Context) : SQLiteOpenHelper(context, "detections.db",
         spec = if (isNull(5)) null else getString(5),
         lat = if (isNull(6)) null else getDouble(6),
         lon = if (isNull(7)) null else getDouble(7),
+        source = if (isNull(8)) "" else getString(8),
     )
 
     private companion object {
-        val ALL = arrayOf("id", "ts", "sci", "conf", "clip", "spec", "lat", "lon")
+        val ALL = arrayOf("id", "ts", "sci", "conf", "clip", "spec", "lat", "lon", "source")
     }
 }

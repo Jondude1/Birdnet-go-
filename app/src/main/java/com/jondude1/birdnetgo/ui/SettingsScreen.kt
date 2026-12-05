@@ -67,6 +67,8 @@ fun SettingsScreen() {
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        SourcesSection()
+
         Section("Detection") {
             SliderRow("Confidence threshold", "${(s.threshold * 100).roundToInt()}%", s.threshold, 0.3f..0.99f) { v ->
                 app.prefs.update { copy(threshold = (v * 100).roundToInt() / 100f) }
@@ -79,9 +81,6 @@ fun SettingsScreen() {
                 app.prefs.update { copy(overlapSec = (v * 2).roundToInt() / 2f) }
             }
             Hint("More overlap catches calls that straddle two 3-second windows, at the cost of battery.")
-            SliderRow("Microphone gain", "×%.1f".format(s.gain), s.gain, 1f..10f) { v ->
-                app.prefs.update { copy(gain = (v * 10).roundToInt() / 10f) }
-            }
             SliderRow("Same species again after", "${s.mergeSec} s", s.mergeSec.toFloat(), 5f..60f) { v ->
                 app.prefs.update { copy(mergeSec = v.roundToInt()) }
             }
@@ -280,7 +279,7 @@ private fun lastLocation(ctx: Context): Location? {
 // ---------------------------------------------------------------------- building blocks
 
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
@@ -290,12 +289,12 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         Switch(checked, onChange)
@@ -303,7 +302,7 @@ private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 @Composable
-private fun SliderRow(
+internal fun SliderRow(
     title: String,
     valueText: String,
     value: Float,

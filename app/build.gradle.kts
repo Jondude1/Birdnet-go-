@@ -89,6 +89,10 @@ dependencies {
     // On-device BirdNET inference (Google LiteRT = the successor of TensorFlow Lite)
     implementation("com.google.ai.edge.litert:litert:1.4.2")
 
+    // RTSP client + audio decoding for the camera streams (video is never requested)
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-rtsp:1.11.1")
+
     // Embedded web server for the dashboard and the BirdNET-Go style API
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 

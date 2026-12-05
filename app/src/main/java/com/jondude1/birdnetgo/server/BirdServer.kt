@@ -94,8 +94,9 @@ class BirdServer(
             end = start + duration * HOUR_MS
         }
         val sciIn = speciesFilter(p.str("species"), p.str("search"))
-        val total = app.db.count(start, end, sciIn)
-        val rows = app.db.list(start, end, sciIn, null, limit, offset)
+        val source = p.str("source")
+        val total = app.db.count(start, end, sciIn, null, source)
+        val rows = app.db.list(start, end, sciIn, null, limit, offset, source)
         return JSONObject()
             .put("data", JSONArray().apply { rows.forEach { put(ApiJson.detection(app, it)) } })
             .put("total", total)
@@ -193,6 +194,20 @@ class BirdServer(
             .put("running", s.running)
             .put("listening", s.listening)
             .put("levelDb", s.levelDb.toDouble())
+            .put(
+                "sources",
+                JSONArray().apply {
+                    for (src in s.sources) {
+                        put(
+                            ApiJson.source(app, src.id)
+                                .put("state", src.state.name.lowercase())
+                                .put("levelDb", src.levelDb.toDouble())
+                                .put("message", src.message ?: JSONObject.NULL)
+                                .put("detail", src.detail ?: JSONObject.NULL)
+                        )
+                    }
+                },
+            )
             .put("analyzedWindows", s.analyzed)
             .put("skippedWindows", s.skipped)
             .put("lastInferenceMs", s.lastInferenceMs)

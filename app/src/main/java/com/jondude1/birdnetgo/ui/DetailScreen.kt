@@ -95,6 +95,9 @@ fun DetailScreen(id: Long, onBack: () -> Unit) {
                 }
             }
             Text(Fmt.dateTime(d.tsMs), style = MaterialTheme.typography.bodyMedium)
+            (if (d.source.isEmpty()) null else app.prefs.value.source(d.source)?.name)?.let {
+                Text("Heard by $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (d.lat != null && d.lon != null) {
                 Text(
                     "Heard at %.4f, %.4f".format(d.lat, d.lon),

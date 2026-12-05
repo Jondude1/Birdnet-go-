@@ -20,7 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,7 +43,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 @Composable
-fun LiveScreen(onOpen: (Long) -> Unit) {
+fun LiveScreen(onOpen: (Long) -> Unit, onOpenSettings: () -> Unit) {
     val app = BirdApp.instance
     val ctx = LocalContext.current
     val status by EngineStatus.flow.collectAsStateWithLifecycle()
@@ -61,14 +61,18 @@ fun LiveScreen(onOpen: (Long) -> Unit) {
         }
     }
 
+    // Cameras need no permission; only the phone microphone (when switched on) and the notification do.
+    val micWanted = settings.sources.any { it.isMic && it.enabled }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result[Manifest.permission.RECORD_AUDIO] == true || hasMic(ctx)) ListenService.start(ctx)
-        else Toast.makeText(ctx, "Microphone permission is needed to listen for birds", Toast.LENGTH_LONG).show()
+        if (micWanted && result[Manifest.permission.RECORD_AUDIO] == false) {
+            Toast.makeText(ctx, "Without microphone permission only the cameras will be heard", Toast.LENGTH_LONG).show()
+        }
+        ListenService.start(ctx)
     }
 
     fun startListening() {
         val missing = buildList {
-            if (!hasMic(ctx)) add(Manifest.permission.RECORD_AUDIO)
+            if (micWanted && !hasMic(ctx)) add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= 33 &&
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             ) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -98,11 +102,15 @@ fun LiveScreen(onOpen: (Long) -> Unit) {
                         "${today.first} detections · ${today.second} species today",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (status.listening) {
-                        LinearProgressIndicator(
-                            progress = { ((status.levelDb + 70f) / 70f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
+                    SourceRows(settings.sources, status.sources, status.running)
+                    if (settings.activeSources.isEmpty()) {
+                        Text(
+                            "No camera has an address yet. Open Settings and enter the RTSP address of the back deck and front porch cameras.",
+                            style = MaterialTheme.typography.bodyMedium,
                         )
+                        OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) { Text("Open settings") }
+                    }
+                    if (status.listening) {
                         val details = buildList {
                             if (status.lastInferenceMs > 0) add("${status.lastInferenceMs} ms per 3 s window")
                             if (status.rangeSpecies >= 0) add("${status.rangeSpecies} species expected here")
@@ -124,7 +132,11 @@ fun LiveScreen(onOpen: (Long) -> Unit) {
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Stop listening") }
                     } else {
-                        Button(onClick = ::startListening, modifier = Modifier.fillMaxWidth()) { Text("Start listening") }
+                        Button(
+                            onClick = ::startListening,
+                            enabled = settings.activeSources.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Start listening") }
                     }
                 }
             }
@@ -168,7 +180,7 @@ fun LiveScreen(onOpen: (Long) -> Unit) {
             item {
                 Text(
                     if (status.listening) "Nothing yet. Detections appear here as soon as a bird is identified."
-                    else "Tap Start listening. Put the phone somewhere with a clear view of the garden, mic facing out.",
+                    else "Tap Start listening. Detections from your cameras appear here as soon as a bird is identified.",
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

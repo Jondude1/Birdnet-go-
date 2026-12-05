@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.IBinder
@@ -20,6 +22,7 @@ import com.jondude1.birdnetgo.MainActivity
 import com.jondude1.birdnetgo.R
 import com.jondude1.birdnetgo.engine.DetectionEngine
 import com.jondude1.birdnetgo.engine.EngineStatus
+import com.jondude1.birdnetgo.engine.SourceState
 import com.jondude1.birdnetgo.server.BirdServer
 import com.jondude1.birdnetgo.server.NetworkAddresses
 import fi.iki.elonen.NanoHTTPD
@@ -36,7 +39,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** Foreground service: keeps the microphone pipeline and the web server alive while the screen is off. */
+/** Foreground service: keeps the audio sources (camera streams, optionally the microphone) and the web server alive while the screen is off. */
 class ListenService : Service() {
 
     private val app get() = application as BirdApp
@@ -58,14 +61,10 @@ class ListenService : Service() {
 
         createChannel()
         try {
-            ServiceCompat.startForeground(
-                this, NOTIF_ID, notification("Starting…"),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-            )
+            ServiceCompat.startForeground(this, NOTIF_ID, notification("Starting…"), foregroundTypes())
         } catch (t: Throwable) {
-            // Typically: microphone permission was not granted.
             Log.e(TAG, "startForeground failed", t)
-            EngineStatus.update { it.copy(running = false, message = "Could not start: ${t.message ?: "microphone permission?"}") }
+            EngineStatus.update { it.copy(running = false, message = "Could not start: ${t.message ?: t.javaClass.simpleName}") }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -86,6 +85,16 @@ class ListenService : Service() {
         engine = e
         startServer()
 
+        // Open, close or reopen audio sources when the camera list or a stream address changes.
+        scope.launch {
+            app.prefs.flow.map { st -> st.activeSources.map { it.connectionKey() + "|" + it.name } }
+                .distinctUntilChanged().drop(1)
+                .collect {
+                    e.reconcile()
+                    updateForegroundType()
+                    refreshNotification()
+                }
+        }
         // Restart only the web server when its settings change.
         scope.launch {
             app.prefs.flow.map { Triple(it.port, it.bindAll, it.password) }
@@ -106,6 +115,23 @@ class ListenService : Service() {
                 tick++
                 delay(60_000)
             }
+        }
+    }
+
+    /** The microphone type is only allowed (and only needed) while the phone microphone is switched on and permitted. */
+    private fun foregroundTypes(): Int {
+        var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        val micWanted = app.prefs.value.sources.any { it.isMic && it.enabled }
+        val micAllowed = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (micWanted && micAllowed) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        return type
+    }
+
+    private fun updateForegroundType() {
+        try {
+            ServiceCompat.startForeground(this, NOTIF_ID, notification("Updating…"), foregroundTypes())
+        } catch (t: Throwable) {
+            Log.w(TAG, "could not change foreground type", t)
         }
     }
 
@@ -148,7 +174,9 @@ class ListenService : Service() {
         val (start, end) = todayRange()
         val today = app.db.speciesAgg(start, end)
         val url = EngineStatus.value.serverUrls.firstOrNull()
+        val sources = EngineStatus.value.sources
         val text = buildString {
+            if (sources.isNotEmpty()) append("${sources.count { it.state == SourceState.LIVE }} of ${sources.size} sources live · ")
             append("${today.sumOf { it.count }} detections · ${today.size} species today")
             if (url != null) append(" · $url")
         }

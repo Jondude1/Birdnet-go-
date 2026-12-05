@@ -50,17 +50,30 @@
   button, input[type=date] { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
   canvas { width: 100%; height: 120px; display: block; }
   .empty { color: var(--muted); padding: 12px 0; }
-  #level { width: 70px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.25); overflow: hidden; }
-  #level i { display: block; height: 100%; width: 0; background: #fff; transition: width .3s; }
+  .srcs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .src .top { display: flex; align-items: center; gap: 8px; }
+  .src .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+  .src .dot.live { background: var(--brand); }
+  .src .dot.connecting { background: #c58b00; }
+  .src .dot.error, .src .dot.no_audio { background: #b3261e; }
+  .src .nm { font-weight: 600; flex: 1; }
+  .src .why { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .src .why.bad { color: #b3261e; }
+  .lvl { height: 5px; border-radius: 3px; background: var(--chip); margin-top: 8px; overflow: hidden; }
+  .lvl i { display: block; height: 100%; width: 0; background: var(--brand); transition: width .3s; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .card-head h2 { margin: 0; }
+  select { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; padding: 4px 8px; }
 </style>
 </head>
 <body>
 <header>
   <h1>BirdNET-Go · Phone</h1>
   <span class="pill" id="state">connecting…</span>
-  <span id="level" title="microphone level"><i></i></span>
 </header>
 <main>
+  <section class="srcs" id="sources"></section>
+
   <section class="stats">
     <div class="card stat"><b id="s-today">–</b><span>detections today</span></div>
     <div class="card stat"><b id="s-species">–</b><span>species today</span></div>
@@ -81,7 +94,10 @@
 
   <div class="cols">
     <section class="card">
-      <h2>Latest detections</h2>
+      <div class="card-head">
+        <h2>Latest detections</h2>
+        <select id="srcfilter" title="Show detections from one camera"><option value="">All sources</option></select>
+      </div>
       <div id="feed"><div class="empty">Waiting for the first bird…</div></div>
     </section>
     <section class="card">
@@ -114,7 +130,7 @@ function detRow(d) {
   const hasClip = !!d.clipName;
   return '<div class="det" data-id="' + d.id + '">' + thumb(d.scientificName) +
     '<div><div class="name">' + esc(d.commonName) + '</div><div class="sci">' + esc(d.scientificName) + '</div>' +
-    '<div class="meta">' + esc(d.date) + ' ' + esc(t) + (hasClip ? ' · clip' : '') + '</div></div>' +
+    '<div class="meta">' + esc(d.date) + ' ' + esc(t) + (d.source && d.source.displayName ? ' · ' + esc(d.source.displayName) : '') + (hasClip ? ' · clip' : '') + '</div></div>' +
     '<div class="conf">' + pct + '%<div class="bar"><i style="width:' + pct + '%"></i></div></div>' +
     '<div class="detail" id="d' + d.id + '"></div></div>';
 }
@@ -133,7 +149,9 @@ function toggleDetail(id, d) {
 
 let feedData = {};
 async function loadFeed() {
-  const list = await api('/api/v2/detections/recent?limit=30');
+  const f = $('srcfilter').value;
+  const list = f ? (await api('/api/v2/detections?numResults=30&source=' + encodeURIComponent(f))).data
+                 : await api('/api/v2/detections/recent?limit=30');
   feedData = {};
   list.forEach(d => feedData[d.id] = d);
   if (open && $('d' + open)) return; // don't rebuild while someone is listening to a clip
@@ -175,11 +193,35 @@ async function loadHours() {
   });
 }
 
+const STATE_TEXT = { live: 'live', connecting: 'connecting…', error: 'problem', no_audio: 'no sound', off: 'off' };
+
+function renderSources(s) {
+  const list = s.sources || [];
+  const sel = $('srcfilter');
+  const have = Array.from(sel.options).map(o => o.value).slice(1).join('|');
+  const want = list.map(x => x.id).join('|');
+  if (have !== want) {
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">All sources</option>' + list.map(x => '<option value="' + esc(x.id) + '">' + esc(x.displayName) + '</option>').join('');
+    sel.value = list.some(x => x.id === cur) ? cur : '';
+  }
+  $('sources').style.display = list.length ? '' : 'none';
+  $('sources').innerHTML = list.map(x => {
+    const pct = Math.max(0, Math.min(100, (x.levelDb + 70) / 70 * 100));
+    const bad = x.state === 'error' || x.state === 'no_audio';
+    const why = x.message ? x.message : (x.state === 'live' && x.detail ? x.detail : '');
+    return '<div class="card src"><div class="top"><span class="dot ' + esc(x.state) + '"></span><span class="nm">' + esc(x.displayName) +
+      '</span><span class="meta">' + esc(STATE_TEXT[x.state] || x.state) + '</span></div>' +
+      (why ? '<div class="why' + (bad ? ' bad' : '') + '">' + esc(why) + '</div>' : '') +
+      (x.state === 'live' ? '<div class="lvl"><i style="width:' + pct + '%"></i></div>' : '') + '</div>';
+  }).join('');
+}
+
 async function loadStatus() {
   try {
     const s = await api('/api/app/status');
     $('state').textContent = s.listening ? 'listening' : (s.running ? 'starting…' : 'stopped');
-    $('level').firstElementChild.style.width = Math.max(0, Math.min(100, (s.levelDb + 70) / 70 * 100)) + '%';
+    renderSources(s);
     $('s-today').textContent = s.todayDetections;
     $('s-species').textContent = s.todaySpecies;
     $('s-total').textContent = s.totalDetections;
@@ -194,6 +236,7 @@ async function refresh() {
 
 function setDay(d) { day = d; $('day').value = d; refresh(); }
 $('day').value = day;
+$('srcfilter').addEventListener('change', () => { open = null; loadFeed().catch(() => {}); });
 $('day').addEventListener('change', e => e.target.value && setDay(e.target.value));
 $('prev').onclick = () => { const d = new Date(day + 'T12:00'); d.setDate(d.getDate() - 1); setDay(ymd(d)); };
 $('next').onclick = () => { const d = new Date(day + 'T12:00'); d.setDate(d.getDate() + 1); setDay(ymd(d)); };

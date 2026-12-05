@@ -2,6 +2,7 @@ package com.jondude1.birdnetgo.server
 
 import com.jondude1.birdnetgo.BirdApp
 import com.jondude1.birdnetgo.data.Detection
+import com.jondude1.birdnetgo.data.SourceCfg
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.time.Instant
@@ -23,6 +24,16 @@ object ApiJson {
 
     fun imageUrl(sci: String): String = "/api/v2/media/species-image?name=" + URLEncoder.encode(sci, "UTF-8")
 
+    /** BirdNET-Go style source object: id, type (rtsp or mic) and a display name. */
+    fun source(app: BirdApp, id: String): JSONObject {
+        val key = id.ifEmpty { SourceCfg.ID_MIC } // rows from before sources existed came from the microphone
+        val cfg = app.prefs.value.source(key)
+        return JSONObject()
+            .put("id", key)
+            .put("type", cfg?.type ?: if (key == SourceCfg.ID_MIC) SourceCfg.TYPE_MIC else SourceCfg.TYPE_RTSP)
+            .put("displayName", cfg?.name ?: if (key == SourceCfg.ID_MIC) "Phone microphone" else key)
+    }
+
     fun detection(app: BirdApp, d: Detection): JSONObject = JSONObject().apply {
         put("id", d.id)
         put("date", date(d.tsMs))
@@ -40,7 +51,7 @@ object ApiJson {
         put("verified", "")
         put("locked", false)
         put("thumbnailUrl", imageUrl(d.sci))
-        put("source", JSONObject().put("id", "phone-mic").put("type", "mic").put("displayName", "Phone microphone"))
+        put("source", source(app, d.source))
         put("model", JSONObject().put("name", "BirdNET").put("version", "2.4").put("custom", false))
     }
 }

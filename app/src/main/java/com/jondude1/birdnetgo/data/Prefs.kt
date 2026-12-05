@@ -12,8 +12,8 @@ data class Settings(
     val sensitivity: Float = 1.0f,
     /** Seconds of overlap between consecutive 3 s analysis windows. */
     val overlapSec: Float = 1.0f,
-    /** Software gain applied to the microphone signal. */
-    val gain: Float = 1.0f,
+    /** Camera streams and the phone microphone; each has its own address, login and gain. */
+    val sources: List<SourceCfg> = Sources.defaults(),
     /** Same species is not recorded again within this many seconds. */
     val mergeSec: Int = 15,
     val useRangeFilter: Boolean = true,
@@ -31,6 +31,11 @@ data class Settings(
     /** Empty = no password. */
     val password: String = "",
 ) {
+    /** Sources that are switched on and have an address, i.e. the ones the engine should open. */
+    val activeSources: List<SourceCfg> get() = sources.filter { it.enabled && it.ready }
+
+    fun source(id: String): SourceCfg? = sources.firstOrNull { it.id == id }
+
     val hasLocation: Boolean get() = !latitude.isNaN() && !longitude.isNaN()
     val rangeFilterActive: Boolean get() = useRangeFilter && hasLocation
 }
@@ -55,7 +60,7 @@ class Prefs(context: Context) {
             threshold = sp.getFloat("threshold", d.threshold),
             sensitivity = sp.getFloat("sensitivity", d.sensitivity),
             overlapSec = sp.getFloat("overlapSec", d.overlapSec),
-            gain = sp.getFloat("gain", d.gain),
+            sources = Sources.fromJson(sp.getString("sources", null), sp.getFloat("gain", 1f)),
             mergeSec = sp.getInt("mergeSec", d.mergeSec),
             useRangeFilter = sp.getBoolean("useRangeFilter", d.useRangeFilter),
             rangeThreshold = sp.getFloat("rangeThreshold", d.rangeThreshold),
@@ -76,7 +81,7 @@ class Prefs(context: Context) {
             .putFloat("threshold", s.threshold)
             .putFloat("sensitivity", s.sensitivity)
             .putFloat("overlapSec", s.overlapSec)
-            .putFloat("gain", s.gain)
+            .putString("sources", Sources.toJson(s.sources))
             .putInt("mergeSec", s.mergeSec)
             .putBoolean("useRangeFilter", s.useRangeFilter)
             .putFloat("rangeThreshold", s.rangeThreshold)
