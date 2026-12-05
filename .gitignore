@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Model files are downloaded by scripts/fetch-models.sh (CI does this too)
+app/src/main/assets/models/*.tflite

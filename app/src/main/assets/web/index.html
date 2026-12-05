@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2e7d32">
+<title>BirdNET-Go</title>
+<style>
+  :root {
+    --bg: #fffbf8; --card: #ffffff; --ink: #1b1f1a; --muted: #5d655a; --line: #e2e6da;
+    --brand: #2e7d32; --brand-ink: #ffffff; --accent: #ffb300; --chip: #e6ebdd;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #10140f; --card: #181d17; --ink: #e4e8dd; --muted: #a2aa9d; --line: #2b3329; --brand: #81c784; --brand-ink: #0c2a0f; --chip: #2c332a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--brand); color: var(--brand-ink); padding: 12px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; flex: 1 1 auto; }
+  .pill { background: rgba(255,255,255,.2); border-radius: 999px; padding: 3px 10px; font-size: 13px; white-space: nowrap; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .stat b { display: block; font-size: 28px; line-height: 1.1; color: var(--brand); }
+  .stat span { color: var(--muted); font-size: 13px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  .cols { display: grid; gap: 16px; grid-template-columns: 1fr; }
+  @media (min-width: 880px) { .cols { grid-template-columns: 3fr 2fr; } }
+  .det { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  .det:first-of-type { border-top: 0; }
+  .thumb { width: 56px; height: 56px; border-radius: 10px; background: var(--chip); object-fit: cover; display: grid; place-items: center; font-size: 24px; overflow: hidden; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .name { font-weight: 600; }
+  .sci { color: var(--muted); font-style: italic; font-size: 13px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .conf { font-weight: 650; color: var(--brand); text-align: right; }
+  .bar { height: 5px; border-radius: 3px; background: var(--chip); margin-top: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--brand); }
+  .detail { display: none; grid-column: 1 / -1; padding: 8px 0 12px; }
+  .detail.open { display: block; }
+  .detail img.spec { width: 100%; border-radius: 8px; background: #000; display: block; }
+  .detail audio { width: 100%; margin-top: 8px; }
+  .species-row { display: grid; grid-template-columns: 40px 1fr auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
+  .species-row:first-of-type { border-top: 0; }
+  .species-row .thumb { width: 40px; height: 40px; font-size: 18px; border-radius: 8px; }
+  .count { font-weight: 700; color: var(--brand); }
+  .spark { display: flex; gap: 2px; align-items: flex-end; height: 18px; margin-top: 3px; }
+  .spark i { width: 5px; background: var(--brand); opacity: .7; border-radius: 1px; min-height: 1px; }
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  button, input[type=date] { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  canvas { width: 100%; height: 120px; display: block; }
+  .empty { color: var(--muted); padding: 12px 0; }
+  #level { width: 70px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.25); overflow: hidden; }
+  #level i { display: block; height: 100%; width: 0; background: #fff; transition: width .3s; }
+</style>
+</head>
+<body>
+<header>
+  <h1>BirdNET-Go · Phone</h1>
+  <span class="pill" id="state">connecting…</span>
+  <span id="level" title="microphone level"><i></i></span>
+</header>
+<main>
+  <section class="stats">
+    <div class="card stat"><b id="s-today">–</b><span>detections today</span></div>
+    <div class="card stat"><b id="s-species">–</b><span>species today</span></div>
+    <div class="card stat"><b id="s-total">–</b><span>detections in total</span></div>
+    <div class="card stat"><b id="s-last">–</b><span>last detection</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Detections per hour</h2>
+    <div class="controls">
+      <button id="prev">◀</button>
+      <input type="date" id="day">
+      <button id="next">▶</button>
+      <button id="today">Today</button>
+    </div>
+    <canvas id="hours"></canvas>
+  </section>
+
+  <div class="cols">
+    <section class="card">
+      <h2>Latest detections</h2>
+      <div id="feed"><div class="empty">Waiting for the first bird…</div></div>
+    </section>
+    <section class="card">
+      <h2 id="species-title">Species</h2>
+      <div id="species"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+let day = ymd(new Date());
+let open = null;
+
+async function api(path) {
+  const r = await fetch(path, { cache: 'no-store' });
+  if (!r.ok) throw new Error(path + ' ' + r.status);
+  return r.json();
+}
+
+function thumb(sci) {
+  return '<div class="thumb">🐦<img loading="lazy" alt="" src="/api/v2/media/species-image?name=' + encodeURIComponent(sci) + '" onerror="this.remove()" style="position:absolute;opacity:0" onload="this.style.opacity=1;this.style.position=\'static\';this.parentNode.firstChild.textContent=\'\'"></div>';
+}
+
+function detRow(d) {
+  const t = d.time.slice(0,5);
+  const pct = Math.round(d.confidence * 100);
+  const hasClip = !!d.clipName;
+  return '<div class="det" data-id="' + d.id + '">' + thumb(d.scientificName) +
+    '<div><div class="name">' + esc(d.commonName) + '</div><div class="sci">' + esc(d.scientificName) + '</div>' +
+    '<div class="meta">' + esc(d.date) + ' ' + esc(t) + (hasClip ? ' · clip' : '') + '</div></div>' +
+    '<div class="conf">' + pct + '%<div class="bar"><i style="width:' + pct + '%"></i></div></div>' +
+    '<div class="detail" id="d' + d.id + '"></div></div>';
+}
+
+function toggleDetail(id, d) {
+  const el = $('d' + id);
+  if (!el) return;
+  if (open && open !== id) { const o = $('d' + open); if (o) { o.classList.remove('open'); o.innerHTML = ''; } }
+  if (el.classList.contains('open')) { el.classList.remove('open'); el.innerHTML = ''; open = null; return; }
+  open = id;
+  el.classList.add('open');
+  el.innerHTML = d.clipName
+    ? '<img class="spec" alt="spectrogram" src="/api/v2/spectrogram/' + id + '"><audio controls preload="none" src="/api/v2/audio/' + id + '"></audio>'
+    : '<div class="meta">No audio clip for this detection.</div>';
+}
+
+let feedData = {};
+async function loadFeed() {
+  const list = await api('/api/v2/detections/recent?limit=30');
+  feedData = {};
+  list.forEach(d => feedData[d.id] = d);
+  if (open && $('d' + open)) return; // don't rebuild while someone is listening to a clip
+  $('feed').innerHTML = list.length ? list.map(detRow).join('') : '<div class="empty">Waiting for the first bird…</div>';
+  document.querySelectorAll('.det').forEach(el => el.addEventListener('click', e => {
+    if (e.target.closest('audio')) return;
+    const id = el.dataset.id; toggleDetail(+id, feedData[id]);
+  }));
+}
+
+async function loadSpecies() {
+  const list = await api('/api/v2/analytics/species/daily?date=' + day);
+  $('species-title').textContent = 'Species · ' + (day === ymd(new Date()) ? 'today' : day);
+  $('species').innerHTML = list.length ? list.map(s => {
+    const max = Math.max(1, ...s.hourly_counts);
+    const spark = s.hourly_counts.map(c => '<i style="height:' + Math.max(1, Math.round(c / max * 18)) + 'px"></i>').join('');
+    return '<div class="species-row">' + thumb(s.scientific_name) +
+      '<div><div class="name">' + esc(s.common_name) + '</div><div class="meta">first ' + esc((s.first_heard||'').slice(0,5)) + ' · last ' + esc((s.latest_heard||'').slice(0,5)) + ' · best ' + Math.round((s.max_confidence||0)*100) + '%</div><div class="spark">' + spark + '</div></div>' +
+      '<div class="count">' + s.count + '</div></div>';
+  }).join('') : '<div class="empty">No detections on this day.</div>';
+}
+
+async function loadHours() {
+  const h = await api('/api/v2/analytics/time/hourly?date=' + day);
+  const c = $('hours'), dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, ht = c.clientHeight;
+  c.width = w * dpr; c.height = ht * dpr;
+  const g = c.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, w, ht);
+  const style = getComputedStyle(document.body);
+  const brand = style.getPropertyValue('--brand').trim(), muted = style.getPropertyValue('--muted').trim();
+  const max = Math.max(1, ...h.data.map(x => x.count));
+  const bw = w / 24;
+  g.font = '11px system-ui'; g.fillStyle = muted; g.textAlign = 'center';
+  h.data.forEach(x => {
+    const bh = (ht - 18) * x.count / max;
+    g.fillStyle = brand; g.fillRect(x.hour * bw + 2, ht - 16 - bh, bw - 4, bh);
+    if (x.hour % 3 === 0) { g.fillStyle = muted; g.fillText(String(x.hour).padStart(2, '0'), x.hour * bw + bw / 2, ht - 3); }
+    if (x.count) { g.fillStyle = muted; g.fillText(String(x.count), x.hour * bw + bw / 2, ht - 19 - bh); }
+  });
+}
+
+async function loadStatus() {
+  try {
+    const s = await api('/api/app/status');
+    $('state').textContent = s.listening ? 'listening' : (s.running ? 'starting…' : 'stopped');
+    $('level').firstElementChild.style.width = Math.max(0, Math.min(100, (s.levelDb + 70) / 70 * 100)) + '%';
+    $('s-today').textContent = s.todayDetections;
+    $('s-species').textContent = s.todaySpecies;
+    $('s-total').textContent = s.totalDetections;
+    $('s-last').textContent = s.lastDetectionAt ? s.lastDetectionAt.slice(11, 16) : '–';
+  } catch (e) { $('state').textContent = 'offline'; }
+}
+
+async function refresh() {
+  await loadStatus();
+  try { await Promise.all([loadFeed(), loadSpecies(), loadHours()]); } catch (e) { /* retry on next tick */ }
+}
+
+function setDay(d) { day = d; $('day').value = d; refresh(); }
+$('day').value = day;
+$('day').addEventListener('change', e => e.target.value && setDay(e.target.value));
+$('prev').onclick = () => { const d = new Date(day + 'T12:00'); d.setDate(d.getDate() - 1); setDay(ymd(d)); };
+$('next').onclick = () => { const d = new Date(day + 'T12:00'); d.setDate(d.getDate() + 1); setDay(ymd(d)); };
+$('today').onclick = () => setDay(ymd(new Date()));
+window.addEventListener('resize', () => loadHours().catch(() => {}));
+
+refresh();
+setInterval(refresh, 4000);
+</script>
+</body>
+</html>
