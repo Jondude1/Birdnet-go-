@@ -14,6 +14,8 @@ data class Settings(
     val overlapSec: Float = 1.0f,
     /** Camera streams and the phone microphone; each has its own address, login and gain. */
     val sources: List<SourceCfg> = Sources.defaults(),
+    /** Address of the Frigate server, remembered for the "Find cameras" button. */
+    val frigateHost: String = "",
     /** Same species is not recorded again within this many seconds. */
     val mergeSec: Int = 15,
     val useRangeFilter: Boolean = true,
@@ -60,6 +62,7 @@ class Prefs(context: Context) {
             threshold = sp.getFloat("threshold", d.threshold),
             sensitivity = sp.getFloat("sensitivity", d.sensitivity),
             overlapSec = sp.getFloat("overlapSec", d.overlapSec),
+            frigateHost = sp.getString("frigateHost", d.frigateHost) ?: d.frigateHost,
             sources = Sources.fromJson(sp.getString("sources", null), sp.getFloat("gain", 1f)),
             mergeSec = sp.getInt("mergeSec", d.mergeSec),
             useRangeFilter = sp.getBoolean("useRangeFilter", d.useRangeFilter),
@@ -81,6 +84,7 @@ class Prefs(context: Context) {
             .putFloat("threshold", s.threshold)
             .putFloat("sensitivity", s.sensitivity)
             .putFloat("overlapSec", s.overlapSec)
+            .putString("frigateHost", s.frigateHost)
             .putString("sources", Sources.toJson(s.sources))
             .putInt("mergeSec", s.mergeSec)
             .putBoolean("useRangeFilter", s.useRangeFilter)

@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,12 +44,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jondude1.birdnetgo.BirdApp
+import com.jondude1.birdnetgo.data.FrigateFinder
 import com.jondude1.birdnetgo.data.RtspUrl
 import com.jondude1.birdnetgo.data.SourceCfg
 import com.jondude1.birdnetgo.data.Sources
 import com.jondude1.birdnetgo.engine.EngineStatus
 import com.jondude1.birdnetgo.engine.SourceState
 import com.jondude1.birdnetgo.engine.SourceStatus
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Settings: the two outdoor cameras (built in), any extra cameras, and the phone microphone. */
@@ -64,6 +67,7 @@ fun SourcesSection() {
                 "(for example rtsp://192.168.1.20:554/stream1). If you run Frigate, its go2rtc restream works well " +
                 "and avoids a second connection to the camera: rtsp://<frigate address>:8554/<camera name>."
         )
+        FrigateFinderCard()
         s.sources.forEach { cfg ->
             SourceEditor(cfg, status.sources.firstOrNull { it.id == cfg.id }, status.running)
         }
@@ -228,4 +232,112 @@ private fun describe(cfg: SourceCfg, live: SourceStatus?, serviceRunning: Boolea
             SourceState.OFF -> "Off" to grey
         }
     }
+}
+
+
+/** Asks a Frigate server for its camera names and lets you tap which one is which. */
+@Composable
+private fun FrigateFinderCard() {
+    val app = BirdApp.instance
+    val ctx = LocalContext.current
+    val s by app.prefs.flow.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var address by remember(s.frigateHost) { mutableStateOf(s.frigateHost) }
+    var busy by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<FrigateFinder.Found?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun assign(name: String, sourceId: String?) {
+        val f = found ?: return
+        val url = FrigateFinder.restreamUrl(f.host, name)
+        app.prefs.update {
+            if (sourceId != null && sources.any { it.id == sourceId }) {
+                copy(sources = sources.map { if (it.id == sourceId) it.copy(url = url, enabled = true) else it })
+            } else {
+                val id = Sources.newId(sources)
+                copy(sources = sources + SourceCfg(id, name.replace('_', ' ').replaceFirstChar { it.uppercase() }, SourceCfg.TYPE_RTSP, url = url))
+            }
+        }
+        val label = app.prefs.value.sources.firstOrNull { it.url == url }?.name ?: name
+        Toast.makeText(ctx, "$label now listens to $name", Toast.LENGTH_SHORT).show()
+    }
+
+    OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Find cameras in Frigate", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Enter the address of the machine that runs Frigate. The phone asks it for its camera names, " +
+                    "then you tap which one is which.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                address, { address = it }, Modifier.fillMaxWidth(),
+                label = { Text("Frigate address") }, placeholder = { Text("192.168.1.50  or  frigate.local") },
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            Button(
+                {
+                    busy = true
+                    error = null
+                    found = null
+                    scope.launch {
+                        try {
+                            val result = FrigateFinder.find(address)
+                            app.prefs.update { copy(frigateHost = address.trim()) }
+                            found = result
+                        } catch (e: FrigateFinder.NotFound) {
+                            error = if (e.tried.isEmpty()) "That does not look like an address."
+                            else "Frigate did not answer at ${e.tried.joinToString(", ")}. Is the phone on the same Wi-Fi " +
+                                "(or Tailscale), and is Frigate's port 5000 or go2rtc's port 1984 open?"
+                        } catch (e: Exception) {
+                            error = e.message ?: e.javaClass.simpleName
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                enabled = address.isNotBlank() && !busy,
+            ) { Text(if (busy) "Looking…" else "Find cameras") }
+            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+
+            found?.let { f ->
+                Text("Found via ${f.via}. Tap what each one is:", style = MaterialTheme.typography.bodyMedium)
+                f.streams.forEach { name ->
+                    val guess = FrigateFinder.guessSource(name)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ChoiceButton("Back deck", guess == SourceCfg.ID_BACK_DECK) { assign(name, SourceCfg.ID_BACK_DECK) }
+                            ChoiceButton("Front porch", guess == SourceCfg.ID_FRONT_PORCH) { assign(name, SourceCfg.ID_FRONT_PORCH) }
+                            ChoiceButton("Other", false) { assign(name, null) }
+                        }
+                    }
+                }
+                if (f.streams.isEmpty()) {
+                    Text(
+                        "Frigate answered, but none of its cameras has a go2rtc stream to listen to.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (f.camerasWithoutStream.isNotEmpty()) {
+                    Text(
+                        "No go2rtc stream (add one in Frigate's config to listen to these): " +
+                            f.camerasWithoutStream.joinToString(", "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    "Each choice fills in rtsp://${f.host}:${FrigateFinder.RTSP_PORT}/<name> below. " +
+                        "Frigate's restream normally needs no login.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceButton(text: String, suggested: Boolean, onClick: () -> Unit) {
+    if (suggested) Button(onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) { Text(text) }
+    else OutlinedButton(onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) { Text(text) }
 }

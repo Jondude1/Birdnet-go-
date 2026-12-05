@@ -37,8 +37,10 @@ camera RTSP audio -> decode -> 48 kHz mono -> 9 s ring buffer -> 3 s windows -> 
 ## Using it
 
 1. Install the APK from the latest release and open it.
-2. Settings -> Cameras and microphone: enter the RTSP address of the Back deck and Front porch cameras, and a
-   username and password if the camera wants one. Examples:
+2. Settings -> Cameras and microphone. If you run Frigate, type its address under **Find cameras in Frigate** and
+   tap **Find cameras**. The phone asks Frigate (port 5000) or go2rtc (port 1984) for its camera names, and you
+   tap which one is the Back deck and which is the Front porch; the address is filled in for you. Otherwise,
+   enter the RTSP address of each camera yourself, and a username and password if the camera wants one. Examples:
    * straight from a Tapo camera (create a "camera account" in the Tapo app first):
      `rtsp://192.168.1.20:554/stream1` (`stream2` is the lighter sub-stream; either carries the sound)
    * through Frigate's go2rtc restream, which avoids a second connection to the camera:
