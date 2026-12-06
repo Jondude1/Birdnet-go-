@@ -37,6 +37,15 @@ One script on the hub: `add-house <name>` produces:
 
 Revoking a house = delete its peers on the hub. One command.
 
+## House variant: Wyze houses (Mom — the pilot, decided 2026-12-05)
+
+Mom's cameras are Wyze, and stock Wyze firmware has **no RTSP at all** (official RTSP firmware existed only for Cam v2 / Pan v1, is deprecated, and is not the plan). So Mom's house box is a **Raspberry Pi**, not an ESP32, running:
+
+- **docker-wyze-bridge** — signs into Mom's Wyze account and restreams every camera as local RTSP (`rtsp://<box>:8554/<camera-name>`, audio included). Needs her Wyze email/password + an API ID/Key from the Wyze Developer Portal — created once by Jon during provisioning, stored only on her box.
+- The same WireGuard tunnel + LAN forwarding as the ESP32 design (commodity Linux: wg + forwarding).
+
+The app doesn't know the difference — it just gets RTSP addresses, which Jon pre-prints on her camera card with her cameras' names. Family experience unchanged: plug in the box, scan the code, done. Bonus of the Pi here: the bridge is unofficial and Wyze has broken it before (2024 API-key change) — on a Pi, Jon can SSH in through the tunnel and fix/update it remotely. The ESP32 design remains the plan for RTSP-native houses (Tapo/Reolink/etc.).
+
 ## Build order (spike first — prove the risky piece before building on it)
 
 - **Phase 0 — ESP32 spike (the whole design stands or falls here).** On a bench ESP32: WireGuard tunnel up to a test hub + NAT forwarding of a REAL camera RTSP audio stream through the tunnel, sustained 1 hour. Verify the current state of ESP32 WireGuard libraries first (maintained port, ESP-IDF version); if the wired-Ethernet path fights, prove it on Wi-Fi STA, then port to the WT32-ETH01. **Do not proceed past Phase 0 on hope — if ESP32 forwarding proves unreliable, the house box falls back to a Raspberry Pi with the same provisioning design, and the family experience does not change.**
